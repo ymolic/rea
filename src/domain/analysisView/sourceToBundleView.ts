@@ -1,3 +1,4 @@
+import { viewParentIdentity } from "./viewParentIdentity.js";
 import { z } from "zod";
 import {
   sourceToBundleComparisonResultSchema,
@@ -13,7 +14,7 @@ import {
 import { invalidAnalysisView } from "./analysisViewErrors.js";
 import { createAnalysisViewResultReader } from "./analysisViewParent.js";
 import {
-  boundedViewMessages,
+  boundedViewLimitations,
   completeWithinViewCoverage,
   pageViewCoverage,
 } from "./analysisViewCoverage.js";
@@ -123,15 +124,9 @@ export const projectSourceToBundleView = (
     unmapped_current_node_count: unmapped_current_node_ids.length,
   };
   const shared = {
-    parent_evidence_id: parent.evidenceId,
-    parent_operation: "compare_source_to_bundle" as const,
-    parent_digest: parent.evidenceId.slice(3),
+    ...viewParentIdentity(parent, "compare_source_to_bundle"),
     artifact: null,
-    limitations: boundedViewMessages(
-      [...parent.limitations, ...report.limitations],
-      parent.evidenceId,
-      "limitations",
-    ),
+    limitations: boundedViewLimitations(parent, report.limitations),
     unknowns: [
       "Candidate correspondence is not behavioral equivalence. Exhausting a selected page does not establish absence outside the examined inputs.",
     ],

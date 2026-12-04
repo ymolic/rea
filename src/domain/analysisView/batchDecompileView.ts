@@ -1,3 +1,9 @@
+import type { JsonValue } from "../jsonValue.js";
+import {
+  PLACEHOLDER_COVERAGE,
+  selectByteBoundedViewRows,
+} from "./byteBoundedViewRows.js";
+import { viewParentIdentity } from "./viewParentIdentity.js";
 import { z } from "zod";
 import {
   committedProviderSchema,
@@ -14,16 +20,14 @@ import {
   type BatchDecompileResult,
 } from "../native/batchDecompile.js";
 import { analysisErrorProjectionSchema } from "../analysisErrorProjectionSchema.js";
-import { err, ok } from "../result.js";
+import { ok } from "../result.js";
 import {
+  boundedViewLimitations,
   boundedViewMessages,
   completeWithinViewCoverage,
   pageViewCoverage,
 } from "./analysisViewCoverage.js";
-import {
-  analysisViewInputError,
-  invalidAnalysisView,
-} from "./analysisViewErrors.js";
+import { invalidAnalysisView } from "./analysisViewErrors.js";
 import {
   createAnalysisViewResultReader,
   type AnalysisViewParent,
@@ -37,11 +41,7 @@ import {
   analysisTextPage,
   analysisTextPageItemSchema,
 } from "./analysisViewText.js";
-import {
-  selectIndexedViewRows,
-  selectViewRows,
-  filterSet,
-} from "./selectViewRows.js";
+import { selectViewRows, filterSet } from "./selectViewRows.js";
 
 const OPERATION = "batch_decompile" as const;
 
@@ -310,11 +310,7 @@ const itemRow = (
 };
 
 const pseudocodeRefusal = (message: string) =>
-  err(
-    analysisViewInputError([
-      { path: ["view", "index"], reason: "invalid_value", message },
-    ]),
-  );
+  invalidAnalysisView(message, "index");
 
 /** Select retained batch facts without repeating decompilation or changing its record. */
 export const projectBatchDecompileView = (
@@ -334,15 +330,9 @@ export const projectBatchDecompileView = (
   if (!parsed.ok) return parsed;
   const batch = parsed.value;
   const shared = {
-    parent_evidence_id: parent.evidenceId,
-    parent_operation: OPERATION,
-    parent_digest: parent.evidenceId.slice(3),
+    ...viewParentIdentity(parent, OPERATION),
     artifact: parent.artifact ?? null,
-    limitations: boundedViewMessages(
-      parent.limitations,
-      parent.evidenceId,
-      "limitations",
-    ),
+    limitations: boundedViewLimitations(parent),
     unknowns: boundedViewMessages(
       [],
       parent.evidenceId,
@@ -376,21 +366,43 @@ export const projectBatchDecompileView = (
           entries.has(item.procedure.address)));
     const projectItem = (item: (typeof batch.items)[number], index: number) =>
       itemRow(item, index, view.include_pseudocode);
-    const { rows, total } =
-      indices !== undefined
-        ? selectIndexedViewRows(
-            batch.items,
-            indices,
-            view,
-            matches,
-            projectItem,
-          )
-        : selectViewRows(batch.items, view, matches, projectItem);
-    return ok({
+    const envelope = {
       kind: "batch-decompile" as const,
       view,
       ...shared,
       ...context,
+    };
+    const page = selectByteBoundedViewRows(
+      batch.items,
+      view,
+      {
+        matches,
+        project: projectItem,
+        candidateIndices: indices,
+      },
+      {
+        parentEvidenceId: parent.evidenceId,
+        envelope: {
+          ...envelope,
+          items: [],
+          coverage: PLACEHOLDER_COVERAGE,
+        } as unknown as JsonValue,
+        facet: "batch decompile item",
+      },
+    );
+    // A body may exceed the view allowance yet fit the transport alone.
+    // Keep the transport's existing single-body recovery if it cannot fit.
+    const { rows, total } = page.ok
+      ? page.value
+      : selectViewRows(
+          batch.items,
+          { ...view, limit: 1 },
+          matches,
+          projectItem,
+          indices,
+        );
+    return ok({
+      ...envelope,
       items: rows,
       coverage: pageViewCoverage(view.offset, rows.length, total),
     });
