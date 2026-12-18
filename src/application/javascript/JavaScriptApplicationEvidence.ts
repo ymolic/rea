@@ -3,9 +3,10 @@ import {
   type Evidence,
   type EvidenceObservation,
 } from "../../domain/evidence.js";
-import type {
-  AnalyzeJavaScriptApplicationInput,
-  JavaScriptApplicationAnalysisResult,
+import {
+  admitSealedOwnedJavaScriptApplicationResultSteps,
+  type AnalyzeJavaScriptApplicationInput,
+  type JavaScriptApplicationAnalysisResult,
 } from "../../domain/javascript/javascriptApplicationAnalysis.js";
 import { JAVASCRIPT_APPLICATION_PROVIDER } from "../../domain/investigationProviders.js";
 import { freezeOwnedJsonSnapshotSteps } from "../../domain/immutableJson.js";
@@ -17,7 +18,6 @@ import {
 } from "../../domain/jsonValue.js";
 import type { ProgressReporter } from "../../ports/ProgressReporter.js";
 
-/** Create owned analysis Evidence while allowing request cancellation during sealing and hashing. */
 export const createOwnedJavaScriptApplicationEvidenceCooperatively = async (
   input: AnalyzeJavaScriptApplicationInput,
   result: JavaScriptApplicationAnalysisResult,
@@ -38,7 +38,6 @@ export const createOwnedJavaScriptApplicationEvidenceCooperatively = async (
     "validate_javascript_application_evidence",
     "Validating the immutable application Evidence JSON",
   );
-  // The Evidence envelope consumes the completed immutable validation cache.
   await completeJavaScriptAnalysisSteps(
     jsonValueValidationSteps(snapshot),
     signal,
@@ -56,7 +55,11 @@ export const createOwnedJavaScriptApplicationEvidenceCooperatively = async (
     ),
     signal,
   );
-  return rememberOwnedApplicationGraphEvidence(evidence, snapshot);
+  const owned = rememberOwnedApplicationGraphEvidence(evidence, snapshot);
+  await completeJavaScriptAnalysisSteps(
+    admitSealedOwnedJavaScriptApplicationResultSteps(snapshot),
+  );
+  return owned;
 };
 
 const reportEvidencePhase = (
