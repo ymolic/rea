@@ -1,5 +1,6 @@
 import type { RegisteredTool } from "@modelcontextprotocol/server";
 import type { z } from "zod";
+import { excerptEnd } from "../domain/excerpt.js";
 import {
   AnalysisInputError,
   AnalysisResourceConstraintError,
@@ -15,8 +16,6 @@ import {
   DISCOVER_TOOLS,
   DISCOVERY_REFRESH_GUIDANCE,
   HOT_TOOL_NAMES,
-  progressiveCatalogIdentity,
-  type CatalogIdentity,
 } from "../contracts/catalog/catalogDiscovery.js";
 import {
   createSearchableCatalogTool,
@@ -33,13 +32,12 @@ const catalogListing = (registered: RegisteredTool): CatalogListing => {
   const fullDescription = registered.description ?? "";
   return {
     registered,
-    description: fullDescription.slice(0, 240),
+    description: fullDescription.slice(0, excerptEnd(fullDescription, 240)),
     fullDescription,
   };
 };
 
 export class ProgressiveToolCatalog {
-  readonly identity: CatalogIdentity;
   private readonly tools: ReadonlyMap<string, CatalogListing>;
   private readonly inventory: ReadonlyMap<string, CatalogListing>;
   private browseNames: readonly string[] | undefined;
@@ -52,11 +50,9 @@ export class ProgressiveToolCatalog {
   constructor(
     registrations: ReadonlyMap<string, RegisteredTool>,
     adapter: RegisteredTool,
-    identity: CatalogIdentity,
     private readonly batchChanges: (change: () => void) => void,
     private readonly delivery: () => ToolResultDelivery,
   ) {
-    this.identity = progressiveCatalogIdentity(identity);
     const tools = new Map<string, CatalogListing>();
     for (const [name, registered] of registrations)
       if (registered.enabled) tools.set(name, catalogListing(registered));
@@ -76,11 +72,8 @@ export class ProgressiveToolCatalog {
     });
   }
 
-  unloadedTools(): ReadonlySet<string> {
-    const unloaded = new Set<string>();
-    for (const [name, { registered }] of this.tools)
-      if (!registered.enabled) unloaded.add(name);
-    return unloaded;
+  isUnloaded(name: string): boolean {
+    return this.tools.get(name)?.registered.enabled === false;
   }
 
   private inputSchemaFor(registered: RegisteredTool): Record<string, unknown> {

@@ -467,17 +467,35 @@ it("refuses an image whose layout LEBs are both unverified wear-leveling copies"
   );
   const refusedReader = new UbiImageArtifactReader(refusedPath);
   try {
-    const readEntries = async () => {
-      for await (const _entry of refusedReader.entries()) {
-        // exhausted to trigger preparation
-      }
-    };
-    await expect(readEntries()).rejects.toMatchObject({
+    await expect(
+      refusedReader.entries()[Symbol.asyncIterator]().next(),
+    ).rejects.toMatchObject({
       reason: "malformed",
       message: expect.stringContaining("no valid volume table"),
     });
   } finally {
     await refusedReader.close();
+  }
+});
+
+it("reports a UBI# file cut short before the erase-counter header as truncated", async () => {
+  const header = twoVolumeUbiImage().subarray(0, 32);
+  const reader = new UbiImageArtifactReader(
+    await writeCarrier("short.ubi", header),
+  );
+  try {
+    await expect(collectEntries(reader)).rejects.toMatchObject({
+      reason: "truncated",
+      parseFailure: {
+        kind: "truncated",
+        format: "ubi-image",
+        offset: 0,
+        field: "erase-counter",
+        extent: { availableBytes: 32, requiredBytes: 64 },
+      },
+    });
+  } finally {
+    await reader.close();
   }
 });
 
